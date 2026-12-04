@@ -1,15 +1,39 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Allow read/write access to price entries
-    match /price_entries/{document} {
-      allow read, write: if true; // For demo purposes - in production, add proper auth
+
+    // Community price entries: anyone can read, anyone can submit a
+    // well-formed pending entry, nobody can edit or delete from the client.
+    match /price_entries/{entry} {
+      allow read: if true;
+      allow create: if isValidEntry(request.resource.data);
+      allow update, delete: if false;
     }
-    
-    // Allow read access to statistics
+
+    // Statistics are read-only for clients. Update them from the console
+    // or from trusted server code.
     match /statistics/{document} {
       allow read: if true;
-      allow write: if true; // For demo purposes
+      allow write: if false;
+    }
+
+    function isValidEntry(d) {
+      return d.keys().hasOnly(['hospitalName', 'procedureName', 'finalCost', 'region', 'timestamp', 'status'])
+        && d.keys().hasAll(['hospitalName', 'procedureName', 'finalCost', 'region', 'timestamp', 'status'])
+        && isShortText(d.hospitalName)
+        && isShortText(d.procedureName)
+        && isShortText(d.region)
+        && d.finalCost is int
+        && d.finalCost > 0
+        && d.finalCost <= 100000000
+        && d.timestamp is timestamp
+        && d.timestamp > request.time - duration.value(1, 'd')
+        && d.timestamp < request.time + duration.value(1, 'd')
+        && d.status == 'pending';
+    }
+
+    function isShortText(v) {
+      return v is string && v.size() > 0 && v.size() <= 120;
     }
   }
 }
